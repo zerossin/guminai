@@ -1,3 +1,5 @@
+from runtime_paths import runtime_path
+
 import os
 import numpy as np
 import pickle
@@ -10,11 +12,10 @@ from langchain.schema import Document
 from functools import lru_cache
 
 # 설정 파일 로드
-import yaml
-with open('config.yaml', 'r', encoding='utf-8') as f:
-    config = yaml.safe_load(f)
+from runtime_yaml import read_config
+config = read_config()
 
-VECTOR_STORE_PATH = config.get('vector_store_path', 'vector_store.index')
+VECTOR_STORE_PATH = runtime_path(config.get('vector_store_path', 'vector_store.index'))
 
 class VectorStoreManager:
     """
@@ -39,7 +40,7 @@ class VectorStoreManager:
         if directory and not os.path.exists(directory):
             os.makedirs(directory)
         faiss.write_index(self.vector_store.index, path)
-        with open('docstore.pkl', 'wb') as f:
+        with open(runtime_path('docstore.pkl'), 'wb') as f:
             pickle.dump((self.vector_store.docstore, self.vector_store.index_to_docstore_id), f)
 
     def load_vector_store(self, path):
@@ -47,7 +48,7 @@ class VectorStoreManager:
         벡터 스토어를 파일에서 로드하는 함수
         """
         index = faiss.read_index(path)
-        with open('docstore.pkl', 'rb') as f:
+        with open(runtime_path('docstore.pkl'), 'rb') as f:
             docstore, index_to_docstore_id = pickle.load(f)
         self.vector_store = FAISS(
             index=index,

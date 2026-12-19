@@ -1,8 +1,10 @@
+from runtime_paths import runtime_path
+
 # db.py
 import sqlite3
 import logging
 from flask import g
-from config import config
+from storage_boundary import Unavailable, existing_connection, mode, operation
 from datetime import datetime
 
 
@@ -54,8 +56,12 @@ def get_db():
     """
     데이터베이스 연결을 가져오는 함수
     """
+    if mode() == 'remote':
+        raise Unavailable()
+    if 'db' not in g and mode() == 'existing':
+        g.db = existing_connection()
     if 'db' not in g:
-        g.db = sqlite3.connect('chat_history.db')
+        g.db = sqlite3.connect(runtime_path('chat_history.db'))
         g.db.row_factory = sqlite3.Row  # 딕셔너리 형태로 가져오기 위해 추가
     return g.db
 
@@ -68,12 +74,29 @@ def close_db(error):
     if db is not None:
         db.close()
 
+@operation
+def ready():
+    return get_db().execute('SELECT 1').fetchone()[0] == 1
+
+
+@operation
+def recent_chat_history(offset=0):
+    rows = get_db().execute(
+        'SELECT user_message, bot_response, timestamp FROM chat_history ORDER BY timestamp DESC, id DESC LIMIT 101 OFFSET ?',
+        (offset,),
+    )
+    return [list(row) for row in rows]
+
+
 def init_db():
     """
     데이터베이스를 초기화하는 함수
     """
+    conn = None
     try:
-        conn = sqlite3.connect('chat_history.db')
+        if mode() != 'legacy':
+            return ready() is True
+        conn = sqlite3.connect(runtime_path('chat_history.db'))
         cursor = conn.cursor()
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS chat_history (
@@ -135,11 +158,15 @@ def init_db():
         _ensure_column(conn, 'community_posts', 'downvote_count', 'INTEGER DEFAULT 0')
         _ensure_column(conn, 'community_posts', 'view_count', 'INTEGER DEFAULT 0')
         conn.commit()
+        return True
     except Exception as e:
-        logging.error(f"데이터베이스 초기화 중 오류 발생: {e}")
+        logging.error("데이터베이스를 사용할 수 없습니다.")
+        return False
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
 
+@operation
 def save_chat_history(user_message, bot_response):
     """
     채팅 기록을 데이터베이스에 저장하는 함수
@@ -154,9 +181,12 @@ def save_chat_history(user_message, bot_response):
         ''', (user_message, bot_response, timestamp))
         db.commit()
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"채팅 기록 저장 중 오류 발생: {e}")
 
 
+@operation
 def save_community_post(board, author_name, title, content, source_topic=None):
     """
     커뮤니티 게시글을 저장하는 함수
@@ -176,10 +206,13 @@ def save_community_post(board, author_name, title, content, source_topic=None):
         db.commit()
         return cursor.lastrowid
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"커뮤니티 게시글 저장 중 오류 발생: {e}")
         return None
 
 
+@operation
 def get_recent_community_posts(limit=30, board=None, sort='latest'):
     """
     최근 커뮤니티 게시글을 조회하는 함수
@@ -226,10 +259,13 @@ def get_recent_community_posts(limit=30, board=None, sort='latest'):
         rows = cursor.fetchall()
         return [dict(row) for row in rows]
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"커뮤니티 게시글 조회 중 오류 발생: {e}")
         return []
 
 
+@operation
 def save_agent(agent_id, nickname, region_code, citizen_type, sumin_job, persona_json, batch_id=None, created_from='manual'):
     """
     에이전트를 저장하는 함수
@@ -248,10 +284,13 @@ def save_agent(agent_id, nickname, region_code, citizen_type, sumin_job, persona
         db.commit()
         return agent_id
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"에이전트 저장 중 오류 발생: {e}")
         return None
 
 
+@operation
 def get_agent(agent_id):
     """
     에이전트를 조회하는 함수
@@ -263,10 +302,13 @@ def get_agent(agent_id):
         row = cursor.fetchone()
         return dict(row) if row else None
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"에이전트 조회 중 오류 발생: {e}")
         return None
 
 
+@operation
 def get_agents_by_batch(batch_id):
     """
     배치 ID로 에이전트 목록을 조회하는 함수
@@ -278,10 +320,13 @@ def get_agents_by_batch(batch_id):
         rows = cursor.fetchall()
         return [dict(row) for row in rows]
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"배치 에이전트 조회 중 오류 발생: {e}")
         return []
 
 
+@operation
 def get_all_agents(status=1):
     """
     모든 에이전트를 조회하는 함수
@@ -293,6 +338,8 @@ def get_all_agents(status=1):
         rows = cursor.fetchall()
         return [dict(row) for row in rows]
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"에이전트 목록 조회 중 오류 발생: {e}")
         return []
 
@@ -301,6 +348,8 @@ def delete_agents_by_batch(batch_id):
     """
     배치 ID로 에이전트를 일괄 삭제하는 함수
     """
+    if mode() != 'legacy':
+        raise Unavailable()
     try:
         db = get_db()
         cursor = db.cursor()
@@ -308,10 +357,13 @@ def delete_agents_by_batch(batch_id):
         db.commit()
         return True
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"배치 에이전트 삭제 중 오류 발생: {e}")
         return False
 
 
+@operation
 def save_agent_relation(source_id, target_id, relation_type, affinity_score, reason=None):
     """
     에이전트 간 관계를 저장하는 함수
@@ -329,10 +381,13 @@ def save_agent_relation(source_id, target_id, relation_type, affinity_score, rea
         db.commit()
         return True
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"에이전트 관계 저장 중 오류 발생: {e}")
         return False
 
 
+@operation
 def get_agent_relation(source_id, target_id):
     """
     에이전트 간 관계를 조회하는 함수
@@ -344,10 +399,13 @@ def get_agent_relation(source_id, target_id):
         row = cursor.fetchone()
         return dict(row) if row else None
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"에이전트 관계 조회 중 오류 발생: {e}")
         return None
 
 
+@operation
 def get_community_post(post_id):
     """단일 커뮤니티 게시글 조회"""
     try:
@@ -364,10 +422,13 @@ def get_community_post(post_id):
         row = cursor.fetchone()
         return dict(row) if row else None
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"커뮤니티 게시글 단건 조회 중 오류 발생: {e}")
         return None
 
 
+@operation
 def increment_community_post_view(post_id):
     """게시글 조회수를 1 증가"""
     try:
@@ -377,10 +438,13 @@ def increment_community_post_view(post_id):
         db.commit()
         return True
     except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"커뮤니티 게시글 조회수 증가 중 오류 발생: {e}")
         return False
 
 
+@operation
 def vote_community_post(post_id, vote_type):
     """게시글 추천/비추천 반영"""
     try:
@@ -393,54 +457,7 @@ def vote_community_post(post_id, vote_type):
         db.commit()
         return True
     except Exception as e:
-        logging.error(f"커뮤니티 게시글 투표 반영 중 오류 발생: {e}")
-        return False
-
-
-def get_community_post(post_id):
-    """단일 커뮤니티 게시글 조회"""
-    try:
-        db = get_db()
-        cursor = db.cursor()
-        cursor.execute(
-            '''
-            SELECT id, board, author_name, title, content, source_topic, flair, upvote_count, downvote_count, view_count, created_at
-            FROM community_posts
-            WHERE id = ?
-            ''',
-            (post_id,),
-        )
-        row = cursor.fetchone()
-        return dict(row) if row else None
-    except Exception as e:
-        logging.error(f"커뮤니티 게시글 단건 조회 중 오류 발생: {e}")
-        return None
-
-
-def increment_community_post_view(post_id):
-    """게시글 조회수를 1 증가"""
-    try:
-        db = get_db()
-        cursor = db.cursor()
-        cursor.execute('UPDATE community_posts SET view_count = COALESCE(view_count, 0) + 1 WHERE id = ?', (post_id,))
-        db.commit()
-        return True
-    except Exception as e:
-        logging.error(f"커뮤니티 게시글 조회수 증가 중 오류 발생: {e}")
-        return False
-
-
-def vote_community_post(post_id, vote_type):
-    """게시글 추천/비추천 반영"""
-    try:
-        db = get_db()
-        cursor = db.cursor()
-        if vote_type == 'up':
-            cursor.execute('UPDATE community_posts SET upvote_count = COALESCE(upvote_count, 0) + 1 WHERE id = ?', (post_id,))
-        else:
-            cursor.execute('UPDATE community_posts SET downvote_count = COALESCE(downvote_count, 0) + 1 WHERE id = ?', (post_id,))
-        db.commit()
-        return True
-    except Exception as e:
+        if mode() != 'legacy':
+            raise Unavailable() from None
         logging.error(f"커뮤니티 게시글 투표 반영 중 오류 발생: {e}")
         return False

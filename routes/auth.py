@@ -11,19 +11,19 @@ def index():
 
     if request.method == 'POST':
         password = request.form.get('password')
-        if password == CHAT_PASSWORD:
+        if CHAT_PASSWORD and password == CHAT_PASSWORD:
             session['authenticated'] = True
             return redirect(url_for('community.community_page'))
         else:
             return render_template('index.html', error='비밀번호가 올바르지 않습니다.')
     return render_template('index.html')
 
-@auth_bp.route('/admin', methods=['GET', 'POST'])
+@auth_bp.route('/admin/login', methods=['GET', 'POST'])
 def admin_login():
     if not session.get('admin_authenticated'):
         if request.method == 'POST':
             password = request.form.get('password')
-            if password == ADMIN_PASSWORD:
+            if ADMIN_PASSWORD and password == ADMIN_PASSWORD:
                 session['admin_authenticated'] = True
                 return redirect(url_for('admin.admin_page'))
             else:

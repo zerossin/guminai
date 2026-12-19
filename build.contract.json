@@ -1,0 +1,11 @@
+{
+  "adapter": "oci",
+  "project": "guminai",
+  "plan": {
+    "services": {
+      "app": {"dockerfile": "Dockerfile.f1", "buildArgs": {}}
+    }
+  },
+  "build": {"platform": "linux/amd64", "source": "https://github.com/zerossin/guminai"},
+  "publish": {"registry": "ghcr.io", "repository": "zerossin/guminai", "tags": {"commit": "sha-"}}
+}

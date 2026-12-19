@@ -1,5 +1,6 @@
 # app.py
 from flask import Flask
+from storage_boundary import Unavailable, mode
 from flask_cors import CORS
 import logging
 from importlib import import_module
@@ -24,7 +25,8 @@ all_example_questions, model_presets = initialize()
 
 # Flask 애플리케이션 설정
 app = Flask(__name__)
-CORS(app)
+if mode() == 'legacy':
+    CORS(app)
 app.secret_key = SECRET_KEY
 
 # 설정을 app.config에 저장
@@ -82,9 +84,16 @@ app.register_blueprint(admin_bp)
 
 # 데이터베이스 초기화
 def _setup():
-    init_db()
-    
+    if not init_db():
+        return 'unavailable', 503
+
+
 app.before_request(_setup)
+
+
+@app.errorhandler(Unavailable)
+def storage_failure(error):
+    return 'unavailable', 503
 
 # 데이터베이스 연결 종료
 app.teardown_appcontext(close_db)

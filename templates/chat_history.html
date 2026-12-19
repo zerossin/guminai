@@ -22,5 +22,7 @@
         </tr>
         {% endfor %}
     </table>
+    {% if page > 1 %}<a href="{{ url_for('admin.chat_history_page', page=page-1) }}">이전</a>{% endif %}
+    {% if more %}<a href="{{ url_for('admin.chat_history_page', page=page+1) }}">다음</a>{% endif %}
 </body>
 </html>

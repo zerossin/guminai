@@ -3,6 +3,7 @@ import os
 import shutil
 import json
 import logging
+from pathlib import Path
 
 def setup_files():
     templates = {
@@ -29,7 +30,26 @@ def load_json(file_path, default):
         return default
 
 def initialize():
-    setup_files()
-    all_example_questions = load_json('example_questions.json', {}).get('questions', [])
-    model_presets = load_json('model_presets.json', {})
+    config_dir = os.environ.get('GUMINAI_CONFIG_DIR')
+    if config_dir:
+        root = Path(config_dir)
+        if not root.is_absolute() or not root.is_dir():
+            raise ValueError('GUMINAI_CONFIG_DIR must be an existing absolute directory')
+        root = root.resolve()
+
+        def config_file(name):
+            override = root / f'{name}.json'
+            if override.resolve().parent != root:
+                raise ValueError(f'Config path escapes GUMINAI_CONFIG_DIR: {name}')
+            if override.exists():
+                return override
+            return Path(__file__).resolve().parent / f'{name}.template.json'
+    else:
+        setup_files()
+
+        def config_file(name):
+            return f'{name}.json'
+
+    all_example_questions = load_json(config_file('example_questions'), {}).get('questions', [])
+    model_presets = load_json(config_file('model_presets'), {})
     return all_example_questions, model_presets

@@ -1,0 +1,18 @@
+FROM python:3.11-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHON_DOTENV_DISABLED=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential curl \
+    && rm -rf /var/lib/apt/lists/* && useradd -m -u 1000 appuser
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt uwsgi
+COPY app.py config.py db.py f1_wsgi.py setup.py runtime_paths.py runtime_yaml.py storage_boundary.py ./
+COPY example_questions.template.json model_presets.template.json ./
+COPY models/ ./models/
+COPY services/ ./services/
+COPY routes/ ./routes/
+COPY utils/ ./utils/
+COPY templates/ ./templates/
+COPY static/ ./static/
+USER appuser
+EXPOSE 8000
+CMD ["uwsgi", "--http", ":8000", "--module", "f1_wsgi:application", "--master", "--processes", "1", "--threads", "2", "--enable-threads", "--need-app", "--die-on-term", "--disable-logging"]

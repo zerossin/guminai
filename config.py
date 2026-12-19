@@ -1,14 +1,13 @@
 # config.py
 import os
-import yaml
+from runtime_yaml import read_config
 from dotenv import load_dotenv
 
 # 환경 변수 및 설정 파일 로드
 load_dotenv()
 
 # 설정 파일 로드
-with open('config.yaml', 'r', encoding='utf-8') as f:
-    config = yaml.safe_load(f)
+config = read_config()
 
 # 환경 변수
 SECRET_KEY = os.getenv("SECRET_KEY")
