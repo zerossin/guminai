@@ -1,5 +1,6 @@
 """Private SQLite peer. Accepts a connected socket only, never opens a listening port."""
 from http.server import BaseHTTPRequestHandler
+import hashlib
 import inspect
 import json
 import os
@@ -19,11 +20,24 @@ OPERATIONS = {fn.__name__: fn for fn in (
 )}
 
 
+def access():
+    value = os.environ.get('GUMINAI_STORAGE_ACCESS')
+    if (value not in ('probe', 'active') or mode() != 'existing'
+            or (value == 'probe' and 'GUMINAI_SQLITE_PATH' in os.environ)
+            or (value == 'active' and not os.environ.get('GUMINAI_SQLITE_PATH'))):
+        raise ValueError('Storage role not configured')
+    return value
+
+
 def dispatch(body):
     request = json.loads(body)
     if not isinstance(request, list) or len(request) != 2 or mode() != 'existing':
         raise ValueError
     name, fields = request
+    if access() == 'probe':
+        if name != 'probe' or fields != {}:
+            raise ValueError
+        return b'{"result":{"protocol":"guminai-storage-v1","access":"probe"}}'
     fn = OPERATIONS.get(name)
     if fn is None or not valid_fields(fields) or set(fields) != set(inspect.signature(fn).parameters):
         raise ValueError
@@ -66,15 +80,16 @@ class Handler(BaseHTTPRequestHandler):
 def handle_connection(raw):
     """Called only by a private, separately approved socket provider."""
     with raw:
-        if mode() != 'existing':
-            raise ValueError
+        access()
         identity = os.environ['GUMINAI_STORAGE_CLIENT_DNS']
+        expected = os.environ['GUMINAI_STORAGE_CLIENT_SHA256']
         if not identity or '*' in identity:
             raise ValueError
         raw.settimeout(5)
         with tls_context(server=True).wrap_socket(raw, server_side=True) as conn:
             names = conn.getpeercert().get('subjectAltName', ())
-            if ('DNS', identity) not in names:
+            if (('DNS', identity) not in names or
+                    hashlib.sha256(conn.getpeercert(binary_form=True)).hexdigest() != expected):
                 raise ssl.SSLError('Unexpected client')
             Handler(conn, ('private', 0), None)
 
@@ -82,4 +97,7 @@ def handle_connection(raw):
 if __name__ == '__main__':
     # One already-accepted stream on stdin. No listener, shell or path arguments.
     import socket
-    handle_connection(socket.socket(fileno=0))
+    try:
+        handle_connection(socket.socket(fileno=0))
+    except (OSError, ValueError, KeyError, RuntimeError):
+        raise SystemExit('Private storage connection refused') from None
